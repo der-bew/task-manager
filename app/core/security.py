@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import jwt
@@ -30,3 +30,18 @@ def create_access_token(subject: str | int, expires_delta: timedelta | None = No
     if extra_claims:
         play_load.update(extra_claims)
     return jwt.encode(play_load, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+def create_password_reset_token(email: str) -> str:
+    expire = datetime.now(UTC) + timedelta(minutes=settings.RESET_TOKEN_EXPIRE_MINUTES)
+    to_encode = {"exp": expire, "sub": email, "purpose": "password_reset"}
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def verify_password_reset_token(token: str) -> str | None:
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("purpose") != "password_reset":
+            return None
+        return payload.get("sub")
+    except jwt.PyJWTError:
+        return None
