@@ -1,9 +1,15 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -12,9 +18,37 @@ from api.v1.auth import login, register
 from core.security import create_access_token
 from db.session import get_db
 from schemas.user import UserCreate
+from scripts.add_task_attachment_column import add_attachment_column
 
 
 class ApplicationTests(unittest.TestCase):
+    def test_startup_creates_missing_upload_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            upload_dir = Path(directory) / "uploads"
+            env = os.environ.copy()
+            env.update({
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+                "UPLOAD_DIR": str(upload_dir),
+                "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
+            })
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "from fastapi.testclient import TestClient\n"
+                        "import main\n"
+                        "assert not main.settings.UPLOAD_DIR.exists()\n"
+                        "with TestClient(main.app) as client:\n"
+                        "    assert main.settings.UPLOAD_DIR.is_dir()\n"
+                        "    assert client.get('/uploads/missing.txt').status_code == 404\n"
+                    ),
+                ],
+                cwd=directory,
+                env=env,
+                check=True,
+            )
+
     def test_authentication_and_task_flow(self):
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -79,3 +113,29 @@ class RegistrationTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(HTTPException if existing else IntegrityError):
                         await register(data, db)
                 db.rollback.assert_awaited_once()
+
+
+class AttachmentMigrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_migration_preserves_existing_tasks_and_is_repeatable(self):
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text("CREATE TABLE tasks (id INTEGER PRIMARY KEY, title VARCHAR(255))"))
+                await connection.execute(text("INSERT INTO tasks (id, title) VALUES (1, 'Existing task')"))
+                self.assertTrue(await add_attachment_column(connection))
+                self.assertFalse(await add_attachment_column(connection))
+                row = (await connection.execute(
+                    text("SELECT id, title, attachment_url FROM tasks WHERE id = 1")
+                )).one()
+                self.assertEqual(tuple(row), (1, "Existing task", None))
+        finally:
+            await engine.dispose()
+
+    async def test_migration_reports_missing_table(self):
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        try:
+            async with engine.begin() as connection:
+                with self.assertRaisesRegex(RuntimeError, "tasks table does not exist"):
+                    await add_attachment_column(connection)
+        finally:
+            await engine.dispose()

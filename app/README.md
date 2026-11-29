@@ -19,6 +19,17 @@ The development server starts at `http://127.0.0.1:8000`. Interactive API
 documentation is available at `http://127.0.0.1:8000/docs`. Database tables are
 created on startup if they do not already exist.
 
+Existing databases created before task attachments were added need a one-time
+schema update. Back up the database, then run this from `app` with the same
+`DATABASE_URL` and working directory as the API:
+
+```bash
+uv run python -m scripts.add_task_attachment_column
+```
+
+The update preserves existing tasks and is safe to run again. Restart the API
+afterward. Table creation on startup does not update existing tables.
+
 ## Configuration
 
 Settings can be provided through environment variables or an `.env` file in

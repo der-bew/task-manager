@@ -32,6 +32,7 @@ class TaskRead(TaskBase):
 
 	id: int
 	title: str
+	attachment_url: str | None = None
 	owner_id: int
 	is_completed: bool 
 	created_at: datetime

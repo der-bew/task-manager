@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     RESET_TOKEN_EXPIRE_MINUTES: int = 15
     DATABASE_URL: str = "sqlite+aiosqlite:///./tasks.db"
     UPLOAD_DIR: Path = Path("uploads")
+    ALLOWED_EXTENSIONS: set[str] = {".png", ".jpg", ".jpeg", ".pdf", ".txt"}
+    MAX_FILE_SIZE_BYTES: int = 5 * 1024 * 1024  # 5 MB
     SQL_ECHO: bool = False
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
