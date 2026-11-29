@@ -28,6 +28,10 @@ initialized only when the `pgdata` volume is first created. Changing them in
 `.env` later does not change an existing database; update the database
 credentials separately or use a new volume.
 
+Compose runs PostgreSQL, Redis, the API, a Celery worker, and one Celery Beat
+scheduler. For SQLite import instructions, job delivery limitations, and the
+password-reset placeholder warning, see [the API README](app/README.md).
+
 ## Usage
 
 Add a task with a clear title, then update or remove it as your work changes. If supported by the app, use task details, due dates, priorities, or status to organize your list.

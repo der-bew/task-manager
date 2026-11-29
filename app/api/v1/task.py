@@ -1,21 +1,22 @@
 from pathlib import Path
+import logging
 import uuid
 import aiofiles
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, status
+from fastapi import APIRouter, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from kombu.exceptions import OperationalError
 from sqlalchemy import func, select
 
 from api.deps import AdminUser, CurrentUser, DBSession, PaginationDep
 from models.task import Task
 from core.config import settings
+from jobs import log_task_attachment
 from schemas.pagination import PaginatedResponse
 from schemas.task import TaskCreate, TaskRead, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
-
-async def log_task_attachment_task(task_id: int, user_id: int, filename: str) -> None:
-    # Example background job: index attachment, notify webhook, or write audit record
-    print(f"[Background] User {user_id} attached '{filename}' to task {task_id}")
+logger = logging.getLogger(__name__)
 
 @router.post("/", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
 async def create_task(task_data: TaskCreate, db: DBSession, current_user: CurrentUser):
@@ -83,7 +84,6 @@ async def update_task(task_id: int, task_data: TaskUpdate, db: DBSession, curren
 async def upload_task_attachment(
     task_id: int,
     file: UploadFile,
-    background_tasks: BackgroundTasks,
     db: DBSession,
     current_user: CurrentUser,
 ):
@@ -116,5 +116,14 @@ async def upload_task_attachment(
     await db.commit()
     await db.refresh(task)
 
-    background_tasks.add_task(log_task_attachment_task, task.id, current_user.id, safe_name)
+    try:
+        await run_in_threadpool(
+            log_task_attachment.delay, task.id, current_user.id, safe_name
+        )
+    except OperationalError:
+        logger.exception("Could not enqueue attachment job for task %s", task.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Attachment saved, but background job service is unavailable",
+        )
     return task

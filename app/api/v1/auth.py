@@ -1,8 +1,10 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.concurrency import run_in_threadpool
+from kombu.exceptions import OperationalError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -10,9 +12,9 @@ from api.deps import DBSession
 from core.security import (create_access_token, 
                            get_password_hash, 
                            verify_password,
-                           create_password_reset_token,
                            verify_password_reset_token
                          )
+from jobs import send_reset_email
 from models.user import User
 from schemas.token import Token
 from schemas.auth import ForgotPasswordRequest, ResetPasswordRequest
@@ -20,10 +22,6 @@ from schemas.user import UserCreate, UserRead
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["authentication"])
-
-async def send_reset_email_task(email: str, reset_token: str) -> None:
-    # Replace this with an async SMTP / email provider call in production
-    logger.info("Password reset token for %s: %s", email, reset_token)
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 async def register(user_data:UserCreate, db: DBSession):
@@ -73,16 +71,22 @@ async def login(db: DBSession, form_data: Annotated[OAuth2PasswordRequestForm, D
 @router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
 async def forgot_password(
     payload: ForgotPasswordRequest,
-    background_tasks: BackgroundTasks,
     db: DBSession,
 ):
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
 
-    # Always return a generic response to prevent account enumeration
-    if user and user.is_active:
-        token = create_password_reset_token(email=user.email)
-        background_tasks.add_task(send_reset_email_task, user.email, token)
+    # Enqueue even for unknown accounts so broker failures do not reveal membership.
+    try:
+        await run_in_threadpool(
+            send_reset_email.delay, payload.email, bool(user and user.is_active)
+        )
+    except OperationalError:
+        logger.exception("Could not enqueue password reset request")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background job service unavailable",
+        )
 
     return {"message": "If that email is registered, a reset link has been sent."}
 

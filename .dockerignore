@@ -1,1 +1,9 @@
-.env
+**/.env*
+.git
+.venv
+app/.venv
+app/.ruff_cache
+app/**/__pycache__
+app/*.db
+app/*.db-*
+app/uploads

@@ -11,7 +11,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRES_MINUTES: int = 30
     RESET_TOKEN_EXPIRE_MINUTES: int = 15
-    DATABASE_URL: str = "sqlite+aiosqlite:///./tasks.db"
+    DATABASE_URL: str = "postgresql+asyncpg:///taskmanager"
+    CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     UPLOAD_DIR: Path = Path("uploads")
     ALLOWED_EXTENSIONS: set[str] = {".png", ".jpg", ".jpeg", ".pdf", ".txt"}
     MAX_FILE_SIZE_BYTES: int = 5 * 1024 * 1024  # 5 MB
